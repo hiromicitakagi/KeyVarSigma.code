@@ -1,0 +1,576 @@
+/*
+  basic_resolution_online.magma
+
+  Basic weighted Magma calculation for the nine equations defining
+  Sigma_A^14.
+
+  This version is formatted for direct pasting into the Magma
+  Online Calculator. It follows the anonymous referee's original code.
+*/
+
+R18<r,u,p1,p2,p3,p4,q1,q2,q3,s11,s12,s13,s22,s23,s33,t1,t2,t3>
+    := PolynomialRing(Rationals(), [2,3] cat [1 : i in [1..16]]);
+
+n := 3;
+Adjugate := func< M | Matrix(n, Cofactors(M)) >;
+
+pp := Matrix(1, [p1,p2,p3]);
+qq := Matrix(1, [q1,q2,q3]);
+tt := Matrix(1, [t1,t2,t3]);
+
+Aq := AntisymmetricMatrix([q3,-q2,q1]);
+S := SymmetricMatrix([s11,s12,s22,s13,s23,s33]);
+Id3 := IdentityMatrix(R18,3);
+
+F0 := (Transpose(pp)*qq)[1,1];
+F1F2F3 := (r*Id3 + Aq*S)*pp + p4*Aq*tt;
+F4 := (Transpose(pp)*S*pp + p4*Transpose(pp)*tt)[1,1];
+F5F6F7 := u*pp - (r*Id3 - Aq*S)*Aq*tt;
+F8 := u*p4 + r^2 + (Transpose(qq)*Adjugate(S)*qq)[1,1];
+
+L := [F0]
+    cat Eltseq(F1F2F3)
+    cat [F4]
+    cat Eltseq(F5F6F7)
+    cat [F8];
+
+printf "Number of defining equations: %o\n", #L;
+assert #L eq 9;
+
+homogeneous := [IsHomogeneous(f) : f in L];
+printf "Weighted homogeneous: %o\n", homogeneous;
+assert &and homogeneous;
+
+printf "Weighted degrees of F0,...,F8: %o\n",
+    [WeightedDegree(f) : f in L];
+
+I := Ideal(L);
+
+dim_I := Dimension(I);
+codim_I := Rank(R18) - dim_I;
+
+printf "\nDimension of R18/I = %o\n", dim_I;
+printf "Codimension of I = %o\n", codim_I;
+
+assert codim_I eq 4;
+
+M0 := Matrix(1,L);
+
+printf "\nComputing M1...\n";
+time K0 := Kernel(M0);
+time M1 := Matrix(MinimalBasis(K0));
+assert M1*M0 eq 0;
+printf "M1 has %o columns and %o rows.\n",
+    NumberOfColumns(M1), NumberOfRows(M1);
+
+printf "\nComputing M2...\n";
+time K1 := Kernel(M1);
+time M2 := Matrix(MinimalBasis(K1));
+assert M2*M1 eq 0;
+printf "M2 has %o columns and %o rows.\n",
+    NumberOfColumns(M2), NumberOfRows(M2);
+
+printf "\nComputing M3...\n";
+time K2 := Kernel(M2);
+time M3 := Matrix(MinimalBasis(K2));
+assert M3*M2 eq 0;
+printf "M3 has %o columns and %o rows.\n",
+    NumberOfColumns(M3), NumberOfRows(M3);
+
+resolution_ranks := [
+    1,
+    NumberOfRows(M0),
+    NumberOfRows(M1),
+    NumberOfRows(M2),
+    NumberOfRows(M3)
+];
+
+printf "\nResolution ranks: %o\n", resolution_ranks;
+assert resolution_ranks eq [1,9,16,9,1];
+
+same_ideal := I eq Ideal(Eltseq(M3));
+printf "The last differential recovers the original ideal: %o\n",
+    same_ideal;
+assert same_ideal;
+
+
+///////////////////////////////////////////////////////////////////////////
+// Degree shifts in the minimal graded free resolution
+///////////////////////////////////////////////////////////////////////////
+
+function SourceShifts(M, target_shifts)
+    shifts := [];
+
+    for i in [1..NumberOfRows(M)] do
+        degrees_i := [];
+
+        for j in [1..NumberOfColumns(M)] do
+            if M[i,j] ne 0 then
+                Append(
+                    ~degrees_i,
+                    WeightedDegree(M[i,j]) + target_shifts[j]
+                );
+            end if;
+        end for;
+
+        assert #degrees_i gt 0;
+        assert #Seqset(degrees_i) eq 1;
+
+        Append(~shifts, degrees_i[1]);
+    end for;
+
+    return shifts;
+end function;
+
+shifts_F1 := [WeightedDegree(f) : f in L];
+shifts_F2 := SourceShifts(M1, shifts_F1);
+shifts_F3 := SourceShifts(M2, shifts_F2);
+shifts_F4 := SourceShifts(M3, shifts_F3);
+
+printf "\nDegree shifts in the minimal free resolution:\n";
+printf "F1: %o\n", shifts_F1;
+printf "F2: %o\n", shifts_F2;
+printf "F3: %o\n", shifts_F3;
+printf "F4: %o\n", shifts_F4;
+
+assert shifts_F1 eq [2,3,3,3,3,4,4,4,4];
+assert Sort(shifts_F2) eq
+    [4,4,4,4,5,5,5,5,5,5,5,5,6,6,6,6];
+assert Sort(shifts_F3) eq
+    [6,6,6,6,7,7,7,7,8];
+assert shifts_F4 eq [10];
+
+///////////////////////////////////////////////////////////////////////////
+// General multigraded resolution
+///////////////////////////////////////////////////////////////////////////
+
+/*
+  We regard the general weights as elements of Z^6, with coordinates
+
+      [d0, wp1, wp2, wp3, wr, wu].
+
+  Thus, for example,
+
+      w(p1) = [0,1,0,0,0,0],
+      w(r)  = [0,0,0,0,1,0].
+
+  The weights of all remaining variables are determined by the
+  homogeneity conditions obtained independently.
+*/
+
+
+///////////////////////////////////////////////////////////////////////////
+// Basic operations on Z^6-valued weights
+///////////////////////////////////////////////////////////////////////////
+
+function AddWeights(a,b)
+    assert #a eq 6 and #b eq 6;
+    return [a[i] + b[i] : i in [1..6]];
+end function;
+
+function SubtractWeights(a,b)
+    assert #a eq 6 and #b eq 6;
+    return [a[i] - b[i] : i in [1..6]];
+end function;
+
+function ScaleWeight(c,a)
+    assert #a eq 6;
+    return [c*a[i] : i in [1..6]];
+end function;
+
+function SumWeights(weight_list)
+    total := [0,0,0,0,0,0];
+    for a in weight_list do
+        total := AddWeights(total,a);
+    end for;
+    return total;
+end function;
+
+
+/*
+  Return the Z^6-degree of a nonzero monomial term.
+*/
+function TermMultiDegree(term, variable_list, variable_weights)
+    assert term ne 0;
+    assert #variable_list eq #variable_weights;
+
+    degree_vector := [0,0,0,0,0,0];
+
+    for i in [1..#variable_list] do
+        exponent_i := Degree(term, variable_list[i]);
+        degree_vector :=
+            AddWeights(
+                degree_vector,
+                ScaleWeight(exponent_i, variable_weights[i])
+            );
+    end for;
+
+    return degree_vector;
+end function;
+
+
+/*
+  Return the Z^6-degree of a nonzero multihomogeneous polynomial.
+  The second return value records whether all terms have the same
+  multidegree.
+*/
+function PolynomialMultiDegree(f, variable_list, variable_weights)
+    assert f ne 0;
+
+    polynomial_terms := Terms(f);
+    degree_vector :=
+        TermMultiDegree(
+            polynomial_terms[1],
+            variable_list,
+            variable_weights
+        );
+
+    is_multihomogeneous := true;
+
+    for k in [2..#polynomial_terms] do
+        if TermMultiDegree(
+            polynomial_terms[k],
+            variable_list,
+            variable_weights
+        ) ne degree_vector then
+            is_multihomogeneous := false;
+        end if;
+    end for;
+
+    return degree_vector, is_multihomogeneous;
+end function;
+
+
+/*
+  Given a matrix defining a graded map and the shifts of its target,
+  compute the shifts of its source.
+
+  The i-th row represents a syzygy. For every nonzero entry M[i,j],
+  the source shift must equal
+
+      multideg(M[i,j]) + target_shifts[j].
+*/
+function SourceMultiShifts(
+    M,
+    target_shifts,
+    variable_list,
+    variable_weights
+)
+    assert NumberOfColumns(M) eq #target_shifts;
+
+    source_shifts := [];
+
+    for i in [1..NumberOfRows(M)] do
+        candidate_shifts := [];
+
+        for j in [1..NumberOfColumns(M)] do
+            if M[i,j] ne 0 then
+                entry_degree, entry_is_homogeneous :=
+                    PolynomialMultiDegree(
+                        M[i,j],
+                        variable_list,
+                        variable_weights
+                    );
+
+                assert entry_is_homogeneous;
+
+                Append(
+                    ~candidate_shifts,
+                    AddWeights(entry_degree, target_shifts[j])
+                );
+            end if;
+        end for;
+
+        assert #candidate_shifts gt 0;
+        assert #Seqset(candidate_shifts) eq 1;
+
+        Append(~source_shifts, candidate_shifts[1]);
+    end for;
+
+    return source_shifts;
+end function;
+
+
+/*
+  Compare two sequences of Z^6-weights as multisets.
+*/
+function SameWeightMultiset(A,B)
+    if #A ne #B then
+        return false;
+    end if;
+
+    remaining := B;
+
+    for a in A do
+        position := Index(remaining,a);
+
+        if position eq 0 then
+            return false;
+        end if;
+
+        Remove(~remaining,position);
+    end for;
+
+    return #remaining eq 0;
+end function;
+
+
+///////////////////////////////////////////////////////////////////////////
+// General weights of the variables
+///////////////////////////////////////////////////////////////////////////
+
+zero_weight := [0,0,0,0,0,0];
+
+wd0  := [1,0,0,0,0,0];
+wp1g := [0,1,0,0,0,0];
+wp2g := [0,0,1,0,0,0];
+wp3g := [0,0,0,1,0,0];
+wrg  := [0,0,0,0,1,0];
+wug  := [0,0,0,0,0,1];
+
+wp4g := SubtractWeights(ScaleWeight(2,wrg),wug);
+
+wq1g := SubtractWeights(wd0,wp1g);
+wq2g := SubtractWeights(wd0,wp2g);
+wq3g := SubtractWeights(wd0,wp3g);
+
+ws11g := SumWeights([
+    ScaleWeight(-1,wd0),
+    ScaleWeight(-1,wp1g),
+    wp2g,
+    wp3g,
+    wrg
+]);
+
+ws12g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp3g,
+    wrg
+]);
+
+ws13g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp2g,
+    wrg
+]);
+
+ws22g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp1g,
+    ScaleWeight(-1,wp2g),
+    wp3g,
+    wrg
+]);
+
+ws23g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp1g,
+    wrg
+]);
+
+ws33g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp1g,
+    wp2g,
+    ScaleWeight(-1,wp3g),
+    wrg
+]);
+
+wt1g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp2g,
+    wp3g,
+    ScaleWeight(-1,wrg),
+    wug
+]);
+
+wt2g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp1g,
+    wp3g,
+    ScaleWeight(-1,wrg),
+    wug
+]);
+
+wt3g := SumWeights([
+    ScaleWeight(-1,wd0),
+    wp1g,
+    wp2g,
+    ScaleWeight(-1,wrg),
+    wug
+]);
+
+
+/*
+  The order must agree with the declaration of R18:
+
+      r,u,p1,p2,p3,p4,q1,q2,q3,
+      s11,s12,s13,s22,s23,s33,t1,t2,t3.
+*/
+general_variable_list := [
+    r,u,p1,p2,p3,p4,q1,q2,q3,
+    s11,s12,s13,s22,s23,s33,t1,t2,t3
+];
+
+general_variable_weights := [
+    wrg,wug,wp1g,wp2g,wp3g,wp4g,wq1g,wq2g,wq3g,
+    ws11g,ws12g,ws13g,ws22g,ws23g,ws33g,wt1g,wt2g,wt3g
+];
+
+
+///////////////////////////////////////////////////////////////////////////
+// General shifts computed from the Magma resolution
+///////////////////////////////////////////////////////////////////////////
+
+P1_general_shifts := [];
+
+for f in L do
+    degree_f, f_is_multihomogeneous :=
+        PolynomialMultiDegree(
+            f,
+            general_variable_list,
+            general_variable_weights
+        );
+
+    assert f_is_multihomogeneous;
+    Append(~P1_general_shifts,degree_f);
+end for;
+
+P2_general_shifts :=
+    SourceMultiShifts(
+        M1,
+        P1_general_shifts,
+        general_variable_list,
+        general_variable_weights
+    );
+
+P3_general_shifts :=
+    SourceMultiShifts(
+        M2,
+        P2_general_shifts,
+        general_variable_list,
+        general_variable_weights
+    );
+
+P4_general_shifts :=
+    SourceMultiShifts(
+        M3,
+        P3_general_shifts,
+        general_variable_list,
+        general_variable_weights
+    );
+
+assert #P4_general_shifts eq 1;
+delta_weight := P4_general_shifts[1];
+
+
+///////////////////////////////////////////////////////////////////////////
+// Expected general shifts
+///////////////////////////////////////////////////////////////////////////
+
+d0_weight := wd0;
+
+d1_weight := AddWeights(wrg,wp1g);
+d2_weight := AddWeights(wrg,wp2g);
+d3_weight := AddWeights(wrg,wp3g);
+
+d4_weight := SumWeights([
+    wrg,
+    wp1g,
+    wp2g,
+    wp3g,
+    ScaleWeight(-1,wd0)
+]);
+
+d5_weight := AddWeights(wug,wp1g);
+d6_weight := AddWeights(wug,wp2g);
+d7_weight := AddWeights(wug,wp3g);
+d8_weight := ScaleWeight(2,wrg);
+
+expected_P1_shifts := [
+    d0_weight,
+    d1_weight,
+    d2_weight,
+    d3_weight,
+    d4_weight,
+    d5_weight,
+    d6_weight,
+    d7_weight,
+    d8_weight
+];
+
+w_rup1 := SumWeights([wrg,wug,wp1g]);
+w_rup2 := SumWeights([wrg,wug,wp2g]);
+w_rup3 := SumWeights([wrg,wug,wp3g]);
+
+w_r2p1 := SumWeights([ScaleWeight(2,wrg),wp1g]);
+w_r2p2 := SumWeights([ScaleWeight(2,wrg),wp2g]);
+w_r2p3 := SumWeights([ScaleWeight(2,wrg),wp3g]);
+
+expected_P2_shifts := [
+    AddWeights(wrg,d0_weight),
+    AddWeights(wug,d0_weight),
+
+    w_rup1,
+    w_rup2,
+    w_rup3,
+
+    w_r2p1,
+    w_r2p2,
+    w_r2p3,
+
+    SubtractWeights(delta_weight,w_r2p1),
+    SubtractWeights(delta_weight,w_r2p2),
+    SubtractWeights(delta_weight,w_r2p3),
+
+    SubtractWeights(delta_weight,w_rup1),
+    SubtractWeights(delta_weight,w_rup2),
+    SubtractWeights(delta_weight,w_rup3),
+
+    SubtractWeights(
+        delta_weight,
+        AddWeights(wrg,d0_weight)
+    ),
+
+    SubtractWeights(
+        delta_weight,
+        AddWeights(wug,d0_weight)
+    )
+];
+
+expected_P3_shifts := [
+    SubtractWeights(delta_weight,d0_weight),
+    SubtractWeights(delta_weight,d1_weight),
+    SubtractWeights(delta_weight,d2_weight),
+    SubtractWeights(delta_weight,d3_weight),
+    SubtractWeights(delta_weight,d4_weight),
+    SubtractWeights(delta_weight,d5_weight),
+    SubtractWeights(delta_weight,d6_weight),
+    SubtractWeights(delta_weight,d7_weight),
+    SubtractWeights(delta_weight,d8_weight)
+];
+
+expected_P4_shifts := [delta_weight];
+
+
+///////////////////////////////////////////////////////////////////////////
+// Verification and output
+///////////////////////////////////////////////////////////////////////////
+
+assert P1_general_shifts eq expected_P1_shifts;
+assert SameWeightMultiset(P2_general_shifts,expected_P2_shifts);
+assert SameWeightMultiset(P3_general_shifts,expected_P3_shifts);
+assert P4_general_shifts eq expected_P4_shifts;
+
+printf "\nGeneral multigrading coordinates:\n";
+printf "[d0, wp1, wp2, wp3, wr, wu]\n";
+
+printf "\nGeneral shifts computed from the resolution:\n";
+printf "P1: %o\n", P1_general_shifts;
+printf "P2: %o\n", P2_general_shifts;
+printf "P3: %o\n", P3_general_shifts;
+printf "P4: %o\n", P4_general_shifts;
+printf "delta: %o\n", delta_weight;
+
+printf "\nThe general multigraded resolution agrees with the stated formulas.\n";
+printf "All checks completed successfully.\n";
